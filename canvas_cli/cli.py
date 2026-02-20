@@ -4,7 +4,7 @@ import json
 import os
 import webbrowser
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -32,10 +32,7 @@ class CanvasConfig:
 
 def _config_file() -> Path:
     config_root = os.environ.get("XDG_CONFIG_HOME")
-    if config_root:
-        base = Path(config_root)
-    else:
-        base = Path.home() / ".config"
+    base = Path(config_root) if config_root else Path.home() / ".config"
     return base / "canvas-cli" / "config.json"
 
 
@@ -224,8 +221,8 @@ def _parse_due_date(raw_due_at: str | None) -> datetime | None:
         else:
             parsed = datetime.fromisoformat(raw_due_at)
         if parsed.tzinfo is None:
-            return parsed.replace(tzinfo=timezone.utc)
-        return parsed.astimezone(timezone.utc)
+            return parsed.replace(tzinfo=UTC)
+        return parsed.astimezone(UTC)
     except ValueError:
         return None
 
@@ -240,7 +237,7 @@ def _format_due_date(raw_due_at: str | None) -> Text:
 
     local_due = due.astimezone()
     due_text = Text(local_due.strftime("%Y-%m-%d %I:%M %p"))
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     if due < now:
         due_text.stylize("bold red")
     elif due <= now + timedelta(days=2):
@@ -279,9 +276,7 @@ def _is_completed_planner_item(item: dict) -> bool:
     if not isinstance(submissions, dict):
         return False
     return bool(
-        submissions.get("submitted")
-        or submissions.get("excused")
-        or submissions.get("graded")
+        submissions.get("submitted") or submissions.get("excused") or submissions.get("graded")
     )
 
 
@@ -291,7 +286,9 @@ def _planner_assignment_rows(
     headers: dict[str, str],
     all_assignments: bool,
 ) -> list[dict]:
-    planner_filters = ["incomplete_items"] if not all_assignments else ["incomplete_items", "complete_items"]
+    planner_filters = (
+        ["incomplete_items"] if not all_assignments else ["incomplete_items", "complete_items"]
+    )
     rows: list[dict] = []
 
     for planner_filter in planner_filters:
@@ -312,7 +309,9 @@ def _planner_assignment_rows(
             rows.append(
                 {
                     "course_name": str(item.get("context_name") or f"Course {course_id}"),
-                    "assignment_name": str(plannable.get("title") or plannable.get("name") or "Untitled"),
+                    "assignment_name": str(
+                        plannable.get("title") or plannable.get("name") or "Untitled"
+                    ),
                     "due_raw": plannable.get("due_at") or item.get("plannable_date"),
                     "url": f"{config.base_url}/courses/{course_id}/assignments/{assignment_id}",
                     "completed": _is_completed_planner_item(item),
@@ -392,7 +391,9 @@ def list_assignments(
                 raise typer.Exit(code=1) from exc
             raise
 
-        banner_subtitle = "[bold]All Assignments[/bold]" if all_assignments else "[bold]Open Assignments[/bold]"
+        banner_subtitle = (
+            "[bold]All Assignments[/bold]" if all_assignments else "[bold]Open Assignments[/bold]"
+        )
         console.print(
             Panel.fit(
                 f"[bold cyan]{display_name}[/bold cyan]  [dim]@ {host}[/dim]\n{banner_subtitle}",
@@ -404,7 +405,14 @@ def list_assignments(
         table = Table(expand=True, highlight=False)
         table.row_styles = ["", "dim"]
         table.add_column("#", no_wrap=True, justify="right", style="bold")
-        table.add_column("Course", ratio=2, min_width=14, max_width=26, no_wrap=True, overflow="ellipsis")
+        table.add_column(
+            "Course",
+            ratio=2,
+            min_width=14,
+            max_width=26,
+            no_wrap=True,
+            overflow="ellipsis",
+        )
         table.add_column("Assignment", ratio=4, min_width=22, overflow="ellipsis")
         table.add_column("Due", no_wrap=True)
         course_palette = [
@@ -451,14 +459,19 @@ def list_assignments(
                 shown_undated_count += 1
 
             assignment_name = row_data["assignment_name"]
-            sort_due = due_dt if due_dt is not None else datetime.max.replace(tzinfo=timezone.utc)
+            sort_due = due_dt if due_dt is not None else datetime.max.replace(tzinfo=UTC)
             assignment_cell = _linked_assignment_text(assignment_name, row_data["url"])
             if is_completed:
                 assignment_cell.stylize("dim")
                 assignment_cell.append("  (done)", style="green")
             rows.append(
                 (
-                    (1 if due_dt is None else 0, sort_due, course_name_str, assignment_name),
+                    (
+                        1 if due_dt is None else 0,
+                        sort_due,
+                        course_name_str,
+                        assignment_name,
+                    ),
                     assignment_key,
                     Text(course_name_str, style=f"bold {course_styles[course_name_str]}"),
                     assignment_cell,
@@ -477,9 +490,15 @@ def list_assignments(
     else:
         rows.sort(key=lambda item: item[0])
         last_ls_rows: dict[str, dict[str, str]] = {}
-        for index, (_, assignment_key, course_cell, assignment_cell, due_cell, url, assignment_name) in enumerate(
-            rows, start=1
-        ):
+        for index, (
+            _,
+            assignment_key,
+            course_cell,
+            assignment_cell,
+            due_cell,
+            url,
+            assignment_name,
+        ) in enumerate(rows, start=1):
             table.add_row(str(index), course_cell, assignment_cell, due_cell)
             if assignment_key:
                 last_ls_rows[str(index)] = {
@@ -535,7 +554,10 @@ def ignore(
     assignment_key = target.get("assignment_key")
     assignment_name = target.get("assignment_name", "Assignment")
     if not assignment_key:
-        console.print("Cached row is missing assignment metadata. Run [bold]canvas ls[/bold] again.", style="red")
+        console.print(
+            "Cached row is missing assignment metadata. Run [bold]canvas ls[/bold] again.",
+            style="red",
+        )
         raise typer.Exit(code=1)
 
     ignored_assignments = config.ignored_assignments or set()
@@ -546,7 +568,9 @@ def ignore(
     ignored_assignments.add(assignment_key)
     config.ignored_assignments = ignored_assignments
     _save_config(config)
-    console.print(f"Ignored [yellow]{assignment_name}[/yellow]. It will no longer appear in [bold]canvas ls[/bold].")
+    console.print(
+        f"Ignored [yellow]{assignment_name}[/yellow]. It will no longer appear in [bold]canvas ls[/bold]."
+    )
 
 
 def main() -> None:
